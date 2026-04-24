@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Escape the Room: Mystery Lab</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Special+Elite&display=swap');
+
+        body {
+            background-color: #0a0a0a;
+            color: #d1d5db;
+            font-family: 'Special+Elite', 'Courier New', Courier, monospace;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .crt-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%),
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        .game-canvas {
+            width: 100%;
+            max-width: 800px;
+            height: 500px;
+            background: #1a1a1a;
+            border: 4px solid #374151;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 0 50px rgba(0,0,0,1);
+        }
+
+        .log-box {
+            height: 120px;
+            background: #000;
+            border-top: 2px solid #374151;
+            padding: 10px;
+            font-size: 0.9rem;
+            overflow-y: auto;
+            color: #10b981;
+        }
+
+        .interactable {
+            position: absolute;
+            cursor: pointer;
+            transition: filter 0.3s;
+        }
+
+        .interactable:hover {
+            filter: brightness(1.5) drop-shadow(0 0 5px #fff);
+        }
+
+        .modal {
+            display: none;
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: #262626;
+            padding: 20px;
+            border: 2px solid #525252;
+            z-index: 50;
+            text-align: center;
+        }
+
+        .inventory-item {
+            width: 40px;
+            height: 40px;
+            border: 1px solid #444;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #111;
+        }
+
+        /* Room Layout Items */
+        #desk { bottom: 50px; left: 50px; width: 250px; }
+        #safe { bottom: 60px; right: 100px; width: 100px; }
+        #door { top: 100px; left: 350px; width: 120px; }
+        #painting { top: 50px; left: 50px; width: 80px; }
+
+        .flicker {
+            animation: flicker 2s infinite;
+        }
+
+        @keyframes flicker {
+            0%, 19.999%, 22%, 62.999%, 64%, 64.999%, 70%, 100% { opacity: 1; }
+            20%, 21.999%, 63%, 63.999%, 65%, 69.999% { opacity: 0.4; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="crt-overlay"></div>
+
+<div class="flex flex-col items-center">
+    <div class="mb-4 text-center">
+        <h1 class="text-3xl font-bold text-red-800 tracking-widest mb-1">THE FORGOTTEN LAB</h1>
+        <p class="text-xs text-gray-500 uppercase">방을 조사하여 탈출 방법을 찾으십시오.</p>
+    </div>
+
+    <div class="game-canvas" id="room">
+        <!-- Room Graphics (SVG) -->
+        <svg id="door" class="interactable" viewBox="0 0 100 150" onclick="interact('door')">
+            <rect width="100" height="150" fill="#3e2723" stroke="#000" stroke-width="2"/>
+            <circle cx="85" cy="80" r="5" fill="#ffd700"/>
+        </svg>
+
+        <svg id="desk" class="interactable" viewBox="0 0 200 100" onclick="interact('desk')">
+            <rect x="10" y="40" width="180" height="10" fill="#5d4037"/>
+            <rect x="20" y="50" width="20" height="40" fill="#5d4037"/>
+            <rect x="160" y="50" width="20" height="40" fill="#5d4037"/>
+            <rect x="40" y="20" width="40" height="20" fill="#fff" opacity="0.8"/> <!-- Note -->
+        </svg>
+
+        <svg id="safe" class="interactable" viewBox="0 0 80 80" onclick="interact('safe')">
+            <rect width="80" height="80" fill="#424242" stroke="#000" stroke-width="2"/>
+            <circle cx="40" cy="40" r="20" fill="none" stroke="#9e9e9e" stroke-width="4"/>
+            <line x1="40" y1="20" x2="40" y2="30" stroke="#9e9e9e" stroke-width="4"/>
+        </svg>
+
+        <svg id="painting" class="interactable" viewBox="0 0 60 80" onclick="interact('painting')">
+            <rect width="60" height="80" fill="#2c3e50" stroke="#f1c40f" stroke-width="3"/>
+            <text x="10" y="45" fill="#f1c40f" font-size="10">X = 7</text>
+        </svg>
+
+        <!-- Modals -->
+        <div id="modal-safe" class="modal">
+            <h3 class="mb-4">금고 다이얼</h3>
+            <input type="text" id="safe-input" maxlength="4" class="bg-black text-green-500 border border-gray-600 p-2 w-32 text-center mb-4 block mx-auto" placeholder="0000">
+            <div class="flex gap-2 justify-center">
+                <button onclick="checkSafe()" class="bg-green-900 px-4 py-1 hover:bg-green-700">입력</button>
+                <button onclick="closeModals()" class="bg-red-900 px-4 py-1 hover:bg-red-700">취소</button>
+            </div>
+        </div>
+
+        <div id="modal-note" class="modal">
+            <h3 class="mb-4 text-gray-400 border-b border-gray-600 pb-2">낡은 쪽지</h3>
+            <p class="text-black bg-yellow-100 p-4 transform rotate-1 shadow-lg">
+                "암호의 첫째 자리는 벽면의 숫자(X), <br>
+                둘째 자리는 (X-4), <br>
+                나머지 두 자리는 08이다."
+            </p>
+            <button onclick="closeModals()" class="mt-4 bg-gray-700 px-4 py-1">닫기</button>
+        </div>
+    </div>
+
+    <!-- UI -->
+    <div class="w-full max-w-[800px] mt-2 flex gap-4">
+        <div id="log" class="log-box flex-grow">
+            <div>> 시스템 가동... 대상 확인: 수감자 104번.</div>
+            <div>> 문은 잠겨 있습니다. 주변을 조사하십시오.</div>
+        </div>
+        <div class="w-32 bg-gray-900 border border-gray-700 p-2 flex flex-col items-center">
+            <span class="text-[10px] mb-2 text-gray-500 uppercase">Inventory</span>
+            <div id="inv-key" class="inventory-item opacity-20">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="gold" stroke-width="2">
+                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3m-3-3l-2.5-2.5"/>
+                </svg>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let gameState = {
+        hasKey: false,
+        noteRead: false,
+        paintingChecked: false,
+        safeUnlocked: false,
+        isEscaped: false
+    };
+
+    function addLog(message, color = "#10b981") {
+        const log = document.getElementById('log');
+        const entry = document.createElement('div');
+        entry.style.color = color;
+        entry.innerText = `> ${message}`;
+        log.prepend(entry);
+    }
+
+    function interact(obj) {
+        if (gameState.isEscaped) return;
+
+        switch(obj) {
+            case 'door':
+                if (gameState.hasKey) {
+                    win();
+                } else {
+                    addLog("문이 굳게 잠겨 있습니다. 전자 열쇠가 필요합니다.", "#ef4444");
+                }
+                break;
+            case 'desk':
+                document.getElementById('modal-note').style.display = 'block';
+                gameState.noteRead = true;
+                addLog("책상 위에서 낡은 쪽지를 발견했습니다.");
+                break;
+            case 'painting':
+                gameState.paintingChecked = true;
+                addLog("그림 구석에 무언가 적혀 있습니다: 'X = 7'");
+                break;
+            case 'safe':
+                if (gameState.safeUnlocked) {
+                    addLog("금고는 이미 열려 있습니다.");
+                } else {
+                    document.getElementById('modal-safe').style.display = 'block';
+                    document.getElementById('safe-input').focus();
+                }
+                break;
+        }
+    }
+
+    function checkSafe() {
+        const val = document.getElementById('safe-input').value;
+        // Logic: X=7, X-4=3, remain=08 => 7308
+        if (val === "7308") {
+            gameState.safeUnlocked = true;
+            gameState.hasKey = true;
+            document.getElementById('inv-key').classList.remove('opacity-20');
+            addLog("금고가 열렸습니다! 전자 열쇠를 획득했습니다.", "#fbbf24");
+            closeModals();
+        } else {
+            addLog("잘못된 암호입니다. 경고음이 울립니다.", "#b91c1c");
+        }
+    }
+
+    function closeModals() {
+        document.querySelectorAll('.modal').forEach(m => m.style.display = 'none');
+    }
+
+    function win() {
+        gameState.isEscaped = true;
+        const room = document.getElementById('room');
+        room.innerHTML = `
+            <div class="w-full h-full flex flex-col items-center justify-center bg-black">
+                <h2 class="text-4xl text-green-500 mb-4 flicker">탈출 성공</h2>
+                <p class="text-gray-400">당신은 무사히 연구실을 벗어났습니다.</p>
+                <button onclick="location.reload()" class="mt-8 border border-green-500 text-green-500 px-6 py-2 hover:bg-green-900">다시 시도</button>
+            </div>
+        `;
+        addLog("시스템 종료... 탈출 확인됨.", "#60a5fa");
+    }
+
+    // Handle Esc key to close modals
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeModals();
+        if (e.key === 'Enter' && document.getElementById('modal-safe').style.display === 'block') {
+            checkSafe();
+        }
+    });
+</script>
+
+</body>
+</html>
